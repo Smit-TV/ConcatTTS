@@ -1,0 +1,13 @@
+[package]
+name = "concat_tts"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+bincode = "1"
+clap = { version = "4.6.10", features = ["derive"] }
+hound = "3.5.1"
+libc = "0.2"
+rustfft = "6.4.1"
+serde = { version = "1.0.230", features = ["derive"] }

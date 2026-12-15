@@ -1,0 +1,42 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "org.concattts.emma"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "org.concattts.emma"
+        minSdk 26
+        targetSdk 36
+        versionCode 6
+        versionName "0.1.5"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // A private test build: signed with the debug key so it installs without a keystore.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // The engine is an executable shipped as lib*.so, so Android unpacks it next to the
+    // app's native libraries, the one place an app may run a program from.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+
+    // Voice audio barely compresses; stored as is, it copies out faster on first start.
+    androidResources {
+        noCompress += ["bin", "pcm"]
+    }
+}
