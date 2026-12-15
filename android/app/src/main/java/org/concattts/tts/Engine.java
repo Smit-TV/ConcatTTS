@@ -1,4 +1,4 @@
-package org.concattts.emma;
+package org.concattts.tts;
 
 import android.content.Context;
 import android.content.res.AssetManager;
@@ -22,10 +22,26 @@ import java.nio.charset.StandardCharsets;
 final class Engine {
     private static final String TAG = "ConcatTTS";
     /** Bump when the voices in assets change, so installed copies are replaced. */
-    private static final String VOICES_VERSION = "7";
+    private static final String VOICES_VERSION = "8";
     static final int SAMPLE_RATE = 24000;
 
+    /** The family of the standard voices (a voice with no family file). */
+    static final String DEFAULT_FAMILY = "default";
+
+    /** A voice in the APK: its directory name, language (en or ru), family and display name. */
+    static final class VoiceInfo {
+        final String id, lang, family, name;
+
+        VoiceInfo(String id, String lang, String family, String name) {
+            this.id = id;
+            this.lang = lang;
+            this.family = family;
+            this.name = name;
+        }
+    }
+
     private static Engine instance;
+    private java.util.List<VoiceInfo> voiceList;
 
     private final Context context;
     private Process process;
@@ -42,6 +58,86 @@ final class Engine {
 
     private Engine(Context context) {
         this.context = context;
+    }
+
+    /** The voices in the APK's assets, standard ones first. */
+    synchronized java.util.List<VoiceInfo> voices() {
+        if (voiceList != null) {
+            return voiceList;
+        }
+        java.util.List<VoiceInfo> out = new java.util.ArrayList<>();
+        AssetManager assets = context.getAssets();
+        try {
+            String[] ids = assets.list("voices");
+            if (ids != null) {
+                for (String id : ids) {
+                    String lang = readAsset(assets, "voices/" + id + "/lang");
+                    if (lang == null || !(lang.equals("en") || lang.equals("ru"))) {
+                        continue;
+                    }
+                    String family = readAsset(assets, "voices/" + id + "/family");
+                    String name = readAsset(assets, "voices/" + id + "/name");
+                    out.add(new VoiceInfo(id, lang, family == null || family.isEmpty() ? DEFAULT_FAMILY : family,
+                            name == null || name.isEmpty() ? id : name));
+                }
+            }
+        } catch (IOException e) {
+            Log.e(TAG, "listing voices", e);
+        }
+        out.sort((a, b) -> {
+            boolean da = a.family.equals(DEFAULT_FAMILY), db = b.family.equals(DEFAULT_FAMILY);
+            return da != db ? (da ? -1 : 1) : a.id.compareTo(b.id);
+        });
+        voiceList = out;
+        return out;
+    }
+
+    /** The families of voices in the APK, standard first. */
+    java.util.List<String> families() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (VoiceInfo v : voices()) {
+            if (!out.contains(v.family)) {
+                out.add(v.family);
+            }
+        }
+        return out;
+    }
+
+    /** The voice of this family and language, or of the standard family, or any of the language. */
+    VoiceInfo voiceFor(String family, String lang) {
+        VoiceInfo any = null, standard = null;
+        for (VoiceInfo v : voices()) {
+            if (!v.lang.equals(lang)) {
+                continue;
+            }
+            if (v.family.equals(family)) {
+                return v;
+            }
+            if (v.family.equals(DEFAULT_FAMILY) && standard == null) {
+                standard = v;
+            }
+            if (any == null) {
+                any = v;
+            }
+        }
+        return standard != null ? standard : any;
+    }
+
+    VoiceInfo voiceById(String id) {
+        for (VoiceInfo v : voices()) {
+            if (v.id.equals(id)) {
+                return v;
+            }
+        }
+        return null;
+    }
+
+    private static String readAsset(AssetManager assets, String path) {
+        try (InputStream in = assets.open(path)) {
+            return new String(readAll(in), StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     File voicesDir() {
@@ -159,7 +255,7 @@ final class Engine {
     /**
      * Synthesize one piece of text; returns 16-bit mono PCM at {@link #SAMPLE_RATE}.
      *
-     * @param voice a voice id, or auto:&lt;lang&gt;:emma to choose by script
+     * @param voice a voice id, or auto:&lt;lang&gt;:&lt;family&gt; to choose by script
      */
     synchronized byte[] speak(String voice, float rate, float pitch, String text) throws IOException {
         ensureRunning();

@@ -1,4 +1,4 @@
-package org.concattts.emma;
+package org.concattts.tts;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -9,15 +9,26 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.List;
 import java.util.Locale;
 
-/** Status, a test box, and a way into the system's text-to-speech settings. */
+/** Status, the choice of voices, a test box, and a way into the system's text-to-speech settings. */
 public class MainActivity extends Activity {
     private TextToSpeech tts;
     private TextView status;
+
+    /** How a voice family is shown: "Standard voices", "Test voices", … */
+    static String familyLabel(String family) {
+        if (family.equals(Engine.DEFAULT_FAMILY)) {
+            return "Standard voices";
+        }
+        return Character.toUpperCase(family.charAt(0)) + family.substring(1) + " voices";
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -28,10 +39,8 @@ public class MainActivity extends Activity {
         box.setPadding(pad, pad, pad, pad);
 
         TextView about = new TextView(this);
-        about.setText("ConcatTTS Emma: a concatenative English and Russian speech engine.\n\n"
-                + "Private test build. The Emma voices are made from Microsoft Edge TTS output "
-                + "and must not be shared or published.\n\n"
-                + "To use it with TalkBack, choose \"ConcatTTS Emma\" as the preferred engine "
+        about.setText("ConcatTTS: a concatenative English and Russian speech engine.\n\n"
+                + "To use it with TalkBack, choose \"ConcatTTS\" as the preferred engine "
                 + "in the text-to-speech settings.");
         about.setTextSize(16);
         box.addView(about);
@@ -39,11 +48,38 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         status.setTextSize(16);
         status.setPadding(0, pad, 0, pad);
-        status.setText("Preparing voices (the first start copies them, about half a minute)…");
+        status.setText("Preparing voices (the first start copies them)…");
         box.addView(status);
 
+        // The voice family that speaks when an app asks only for a language (as TalkBack does).
+        Engine engine = Engine.get(this);
+        List<String> families = engine.families();
+        if (families.size() > 1) {
+            TextView label = new TextView(this);
+            label.setText("Voice");
+            label.setTextSize(18);
+            box.addView(label);
+            RadioGroup group = new RadioGroup(this);
+            group.setContentDescription("Voice");
+            String current = TtsService.family(this);
+            for (String f : families) {
+                RadioButton b = new RadioButton(this);
+                b.setText(familyLabel(f));
+                b.setTextSize(16);
+                b.setId(android.view.View.generateViewId());
+                b.setChecked(f.equals(current));
+                b.setOnCheckedChangeListener((button, checked) -> {
+                    if (checked) {
+                        getSharedPreferences(TtsService.PREFS, MODE_PRIVATE).edit().putString(TtsService.PREF_FAMILY, f).apply();
+                    }
+                });
+                group.addView(b);
+            }
+            box.addView(group);
+        }
+
         EditText input = new EditText(this);
-        input.setText("Hello! This is Emma. Привет, это Эмма.");
+        input.setText("Hello! This is a speech synthesizer. Привет, это синтезатор речи.");
         input.setContentDescription("Text to speak");
         box.addView(input, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -87,10 +123,15 @@ public class MainActivity extends Activity {
             });
         }, "ctts-install").start();
 
-        // Test hook: am start -n org.concattts.emma/.MainActivity --es text "..." [--es voice emma-ru]
-        // writes the speech to the app's external files dir as test.wav, through the system TTS API.
+        // Test hook: am start -n org.concattts.tts/.MainActivity --es text "..." [--es voice <id>]
+        // [--es family <family>] writes the speech to the app's external files dir as test.wav,
+        // through the system TTS API. --es family also sets the chosen family.
         final String testText = getIntent().getStringExtra("text");
         final String testVoice = getIntent().getStringExtra("voice");
+        final String testFamily = getIntent().getStringExtra("family");
+        if (testFamily != null) {
+            getSharedPreferences(TtsService.PREFS, MODE_PRIVATE).edit().putString(TtsService.PREF_FAMILY, testFamily).commit();
+        }
         tts = new TextToSpeech(this, s -> {
             if (s != TextToSpeech.SUCCESS) {
                 return;

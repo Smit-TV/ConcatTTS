@@ -1,4 +1,4 @@
-package org.concattts.emma;
+package org.concattts.tts;
 
 import android.app.Activity;
 import android.content.Intent;

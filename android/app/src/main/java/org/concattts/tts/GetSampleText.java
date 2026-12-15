@@ -1,4 +1,4 @@
-package org.concattts.emma;
+package org.concattts.tts;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -14,8 +14,8 @@ public class GetSampleText extends Activity {
         boolean ru = lang != null && (lang.startsWith("ru"));
         Intent result = new Intent();
         result.putExtra("sampleText", ru
-                ? "Это пример синтеза речи голосом Эммы."
-                : "This is an example of speech synthesis with Emma's voice.");
+                ? "Это пример синтеза речи."
+                : "This is an example of speech synthesis.");
         setResult(TextToSpeech.LANG_AVAILABLE, result);
         finish();
     }

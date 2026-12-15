@@ -17,7 +17,7 @@
         </activity>
 
         <service
-            android:name=".EmmaTtsService"
+            android:name=".TtsService"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>

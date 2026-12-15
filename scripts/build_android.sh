@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Build the Android app (a system text-to-speech engine) with the Emma voices only.
-# Output: dist/ConcatTTS-Emma-<version>.apk, signed with the debug key (private test build).
+# Build the Android app (a system text-to-speech engine) with the standard voices (voices/en and
+# voices/ru). Extra voices for testing can be added by naming their folders in TEST_VOICES, e.g.
+#   TEST_VOICES="voices/my-en voices/my-ru" scripts/build_android.sh
+# They are packed as test-<lang> in a family of their own, which the app offers as "Test voices".
+# Output: dist/ConcatTTS-<version>.apk, signed with the debug key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
@@ -24,14 +27,23 @@ done
 
 rm -rf "$APP/assets/voices"
 mkdir -p "$APP/assets/voices"
-for v in emma-en emma-ru; do
+for v in en ru; do
 	[ -f "voices/$v/voice.bin" ] || { echo "missing voices/$v (build it first)" >&2; exit 1; }
 	cp -r "voices/$v" "$APP/assets/voices/$v"
+done
+for dir in ${TEST_VOICES:-}; do
+	[ -f "$dir/voice.bin" ] || { echo "missing $dir (build it first)" >&2; exit 1; }
+	lang=$(cat "$dir/lang")
+	out="$APP/assets/voices/test-$lang"
+	[ ! -e "$out" ] || { echo "two test voices for $lang" >&2; exit 1; }
+	cp -r "$dir" "$out"
+	echo test > "$out/family"
+	case $lang in en) echo "Test voice, English" ;; ru) echo "Test voice, Russian" ;; *) echo "Test voice ($lang)" ;; esac > "$out/name"
 done
 
 echo "sdk.dir=$SDK" > android/local.properties
 (cd android && gradle --quiet assembleRelease)
 VERSION=$(sed -n 's/.*versionName "\(.*\)"/\1/p' android/app/build.gradle)
 mkdir -p dist
-cp android/app/build/outputs/apk/release/app-release.apk "dist/ConcatTTS-Emma-$VERSION.apk"
-ls -lh "dist/ConcatTTS-Emma-$VERSION.apk"
+cp android/app/build/outputs/apk/release/app-release.apk "dist/ConcatTTS-$VERSION.apk"
+ls -lh "dist/ConcatTTS-$VERSION.apk"

@@ -195,23 +195,26 @@ adapted from the msu_ru_nsh Festival voice (© 2005 Nickolay V. Shmyrev).
 They were rewritten in Rust, and word-final obstruents are also devoiced
 before voiceless consonants.
 
-## Android app (Emma voices only)
+## Android app
 
 `android/` is an Android text-to-speech engine (a `TextToSpeechService`), usable by TalkBack and
 any app that speaks. It runs the same engine as the Linda add-on: `ctts serve`, built against
 Android's C library with the NDK and shipped as `lib/<abi>/libctts.so`, as a child process.
-Only the Emma voices are included; either voice reads Latin text in English and Cyrillic text in
-Russian. Long text is spoken sentence by sentence, so speech starts at once.
+It comes with the standard voices (`voices/en` and `voices/ru`); either voice reads Latin text in
+English and Cyrillic text in Russian. Long text is spoken sentence by sentence, so speech starts
+at once.
 
     ./scripts/build_android.sh      # needs the Android SDK and NDK under ~/Android/Sdk
-    adb install dist/ConcatTTS-Emma-0.1.0.apk
+    adb install dist/ConcatTTS-0.2.0.apk
 
-Then choose "ConcatTTS Emma" as the preferred engine in the system's text-to-speech settings.
-The first start copies the voices (about 440 MB) out of the APK. With both voices loaded the
-engine uses about 600 MB of memory.
+Then choose "ConcatTTS" as the preferred engine in the system's text-to-speech settings.
+The first start copies the voices out of the APK.
 
-This is a private test build: the Emma voices are made from Microsoft Edge TTS output and must not
-be shared or published. The APK is signed with the debug key.
+Voices of your own can be added for testing with
+`TEST_VOICES="voices/my-en voices/my-ru" ./scripts/build_android.sh`. The app then offers a
+choice between "Standard voices" and "Test voices"; the choice applies wherever an app asks only
+for a language, as TalkBack does. The APK is signed with the debug key.
 
-For testing, `adb shell am start -n org.concattts.emma/.MainActivity --es text "..." --es voice emma-ru`
-writes the speech, through the system TTS API, to the app's external files directory as `test.wav`.
+For testing, `adb shell am start -n org.concattts.tts/.MainActivity --es text "..." [--es voice ru]
+[--es family test]` writes the speech, through the system TTS API, to the app's external files
+directory as `test.wav`.

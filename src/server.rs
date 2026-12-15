@@ -218,10 +218,12 @@ impl Server {
             out = dsp::resample(&out, (req.pitch * 10000.0) as u32, 10000);
             kinds = stretch_kinds(&kinds, out.len());
         }
-        // A single character (navigating by letter, or spelling) is sped up
-        // much less than speech: at 3.5x a letter name is squeezed into a
-        // 150 ms croak. sqrt: 3.5x becomes 1.9x.
-        let single = req.spell || req.text.trim().chars().count() == 1;
+        // A single character (navigating by letter, or spelling) or a very
+        // short word alone is sped up much less than speech: at 3.5x a letter
+        // name is squeezed into a 150 ms croak, "the" into 60 ms. sqrt: 3.5x
+        // becomes 1.9x.
+        let t = req.text.trim();
+        let single = req.spell || (!t.contains(char::is_whitespace) && t.chars().count() <= 4);
         let rate = if single && req.rate > 1.0 { req.rate.sqrt() } else { req.rate };
         out = dsp::speed_by_kind(&out, &kinds, rate / req.pitch, sr);
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));

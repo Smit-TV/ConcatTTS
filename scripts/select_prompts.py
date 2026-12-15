@@ -15,7 +15,7 @@ import re
 import sys
 
 ABBREV = re.compile(r"\b(Mr|Mrs|Ms|Dr|St|Mt|Jr|Sr|Capt|Col|Gen|Lt|Rev|No|vs|etc|viz)\.$", re.I)
-SECONDS_PER_PHONE = 0.085  # Emma: 61.5 min for 36,224 phones, less the silence at both ends
+SECONDS_PER_PHONE = 0.085  # measured: 61.5 min for 36,224 phones, less the silence at both ends
 
 
 def load_lexicon(path):

@@ -401,6 +401,20 @@ fn abbreviation(w: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+/// Give a pronunciation with no stressed vowel a stress on its first vowel
+/// (a reduced "ax" becomes a full "ah").
+fn stress_if_unstressed(p: &mut Pron) {
+    if p.phones.iter().zip(&p.stress).any(|(ph, &s)| s && is_vowel(ph)) {
+        return;
+    }
+    if let Some(i) = p.phones.iter().position(|ph| is_vowel(ph)) {
+        p.stress[i] = true;
+        if p.phones[i] == "ax" {
+            p.phones[i] = "ah".to_string();
+        }
+    }
+}
+
 /// Whether a short word reads as one English syllable: consonants that can
 /// start a syllable, vowels, then consonants that can end one ("tik", "ost"),
 /// unlike "ocr" or "tsk".
@@ -781,6 +795,7 @@ impl English {
     pub fn analyze(&self, input: &str) -> Vec<Seg> {
         let toks = text::tokenize(input);
         let phrases = text::build_phrases(&toks, |t, i| self.expand(t, i));
+        let alone = phrases.iter().map(|p| p.words.len()).sum::<usize>() == 1;
         let prons: Vec<(Vec<Pron>, u32)> = phrases
             .iter()
             .map(|p| {
@@ -790,7 +805,15 @@ impl English {
                     // letter ("vitamin A", "The letter A.", "A.").
                     if i == last && w.eq_ignore_ascii_case("a") { self.spell("a") } else { self.word(w) }
                 });
-                (prons.collect(), p.pause_ms)
+                let mut prons: Vec<Pron> = prons.collect();
+                if alone {
+                    // A word said on its own is said in full: "the" alone is
+                    // a stressed "thuh", not the 60 ms "th'" of a sentence.
+                    for p in &mut prons {
+                        stress_if_unstressed(p);
+                    }
+                }
+                (prons, p.pause_ms)
             })
             .collect();
         text::segments_from(&prons)
@@ -835,6 +858,7 @@ mod tests {
         assert_eq!(camel_parts("Window"), ["Window"]);
         let mut lex = HashMap::new();
         lex.insert("chat".to_string(), pron_from_cmu(&["CH", "AE1", "T"]));
+        lex.insert("the".to_string(), pron_from_cmu(&["DH", "AH0"]));
         let e = English { lex, alts: HashMap::new(), lts: RuleSet::parse(EN_RULES).unwrap() };
         let all = |w: &str| e.word(w).iter().map(|p| p.phones.join(" ")).collect::<Vec<_>>().join(" | ");
         assert_eq!(all("ChatGPT"), "ch ae t | jh iy | p iy | t iy");
@@ -842,6 +866,10 @@ mod tests {
         let ph = |t: &str| e.analyze(t).iter().filter(|s| !s.is_pau()).map(|s| s.phone.clone()).collect::<Vec<_>>().join(" ");
         assert!(ph("plan A.").ends_with("ey"), "{}", ph("plan A."));
         assert!(ph("a plan.").starts_with("ax"), "{}", ph("a plan."));
+        // Alone, a function word is said in full; in a sentence, reduced.
+        let st = |t: &str| e.analyze(t).iter().filter(|s| !s.is_pau()).map(|s| format!("{}{}", s.phone, if s.stressed { "1" } else { "" })).collect::<Vec<_>>().join(" ");
+        assert_eq!(st("the"), "dh ah1");
+        assert!(st("the chat").starts_with("dh ax "), "{}", st("the chat"));
         // Pieces of a mixed-case name are read as syllables, not spelled,
         // and so are the same pieces as words of their own (Linda sends
         // "TikTok" as "Tik Tok").

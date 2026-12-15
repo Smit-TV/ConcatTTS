@@ -1,5 +1,6 @@
-package org.concattts.emma;
+package org.concattts.tts;
 
+import android.content.Context;
 import android.media.AudioFormat;
 import android.speech.tts.SynthesisCallback;
 import android.speech.tts.SynthesisRequest;
@@ -16,24 +17,37 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * The Android text-to-speech engine. Two voices, Emma English (en-US) and Emma Russian (ru-RU);
- * either reads Latin text in English and Cyrillic text in Russian, so mixed text works whichever
- * is selected.
+ * The Android text-to-speech engine. Its voices are the ones in the APK, in families (the
+ * standard voices, and any others it was built with); each family has an English (en-US) and a
+ * Russian (ru-RU) voice. A voice reads Latin text in English and Cyrillic text in Russian with
+ * its family's voices, so mixed text works whichever is selected. Which family speaks when an
+ * app asks only for a language is chosen in the app (see {@link #family}).
  */
-public class EmmaTtsService extends TextToSpeechService {
+public class TtsService extends TextToSpeechService {
     private static final String TAG = "ConcatTTS";
-    static final String VOICE_EN = "emma-en";
-    static final String VOICE_RU = "emma-ru";
+    static final String PREFS = "settings";
+    static final String PREF_FAMILY = "family";
 
     private volatile boolean stopped;
     private volatile String language = "eng";
     private volatile String country = "USA";
 
+    /** The voice family chosen in the app, standard by default. */
+    static String family(Context context) {
+        return context.getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_FAMILY, Engine.DEFAULT_FAMILY);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         // Copy the voices and start the engine early, off the main thread.
-        Thread t = new Thread(() -> Engine.get(this).preload(VOICE_EN), "ctts-preload");
+        Thread t = new Thread(() -> {
+            Engine engine = Engine.get(this);
+            Engine.VoiceInfo v = engine.voiceFor(family(this), "en");
+            if (v != null) {
+                engine.preload(v.id);
+            }
+        }, "ctts-preload");
         t.setDaemon(true);
         t.start();
     }
@@ -50,6 +64,10 @@ public class EmmaTtsService extends TextToSpeechService {
 
     private static boolean isEnglish(String lang) {
         return lang != null && (lang.equalsIgnoreCase("eng") || lang.equalsIgnoreCase("en"));
+    }
+
+    private static Locale locale(String lang) {
+        return lang.equals("ru") ? new Locale("ru", "RU") : Locale.US;
     }
 
     @Override
@@ -77,7 +95,11 @@ public class EmmaTtsService extends TextToSpeechService {
             boolean ru = isRussian(lang);
             this.language = ru ? "rus" : "eng";
             this.country = ru ? "RUS" : "USA";
-            Engine.get(this).preload(ru ? VOICE_RU : VOICE_EN);
+            Engine engine = Engine.get(this);
+            Engine.VoiceInfo v = engine.voiceFor(family(this), ru ? "ru" : "en");
+            if (v != null) {
+                engine.preload(v.id);
+            }
         }
         return result;
     }
@@ -86,14 +108,15 @@ public class EmmaTtsService extends TextToSpeechService {
     public List<Voice> onGetVoices() {
         List<Voice> voices = new ArrayList<>();
         Set<String> features = new HashSet<>();
-        voices.add(new Voice(VOICE_EN, Locale.US, Voice.QUALITY_NORMAL, Voice.LATENCY_LOW, false, features));
-        voices.add(new Voice(VOICE_RU, new Locale("ru", "RU"), Voice.QUALITY_NORMAL, Voice.LATENCY_LOW, false, features));
+        for (Engine.VoiceInfo v : Engine.get(this).voices()) {
+            voices.add(new Voice(v.id, locale(v.lang), Voice.QUALITY_NORMAL, Voice.LATENCY_LOW, false, features));
+        }
         return voices;
     }
 
     @Override
     public int onIsValidVoiceName(String voiceName) {
-        return VOICE_EN.equals(voiceName) || VOICE_RU.equals(voiceName) ? TextToSpeech.SUCCESS : TextToSpeech.ERROR;
+        return Engine.get(this).voiceById(voiceName) != null ? TextToSpeech.SUCCESS : TextToSpeech.ERROR;
     }
 
     @Override
@@ -107,10 +130,12 @@ public class EmmaTtsService extends TextToSpeechService {
 
     @Override
     public String onGetDefaultVoiceNameFor(String lang, String country, String variant) {
-        if (isRussian(lang)) {
-            return VOICE_RU;
+        String l = isRussian(lang) ? "ru" : isEnglish(lang) ? "en" : null;
+        if (l == null) {
+            return null;
         }
-        return isEnglish(lang) ? VOICE_EN : null;
+        Engine.VoiceInfo v = Engine.get(this).voiceFor(family(this), l);
+        return v != null ? v.id : null;
     }
 
     @Override
@@ -121,10 +146,14 @@ public class EmmaTtsService extends TextToSpeechService {
     @Override
     protected void onSynthesizeText(SynthesisRequest request, SynthesisCallback callback) {
         stopped = false;
-        String voiceName = request.getVoiceName();
-        boolean ru = VOICE_RU.equals(voiceName) || (voiceName == null || voiceName.isEmpty()) && isRussian(request.getLanguage());
+        Engine engine = Engine.get(this);
+        // The requested voice's family and language; with no voice, the language's voice of the
+        // family chosen in the app.
+        Engine.VoiceInfo voice = engine.voiceById(request.getVoiceName());
+        String lang = voice != null ? voice.lang : isRussian(request.getLanguage()) ? "ru" : "en";
+        String family = voice != null ? voice.family : family(this);
         // auto: Latin text in English, Cyrillic in Russian; other text in the voice's language.
-        String engineVoice = ru ? "auto:ru:emma" : "auto:en:emma";
+        String engineVoice = "auto:" + lang + ":" + family;
         float rate = Math.max(0.25f, Math.min(4f, request.getSpeechRate() / 100f));
         float pitch = Math.max(0.5f, Math.min(2f, request.getPitch() / 100f));
         String text = request.getCharSequenceText() != null ? request.getCharSequenceText().toString() : "";
@@ -132,7 +161,6 @@ public class EmmaTtsService extends TextToSpeechService {
         if (callback.start(Engine.SAMPLE_RATE, AudioFormat.ENCODING_PCM_16BIT, 1) != TextToSpeech.SUCCESS) {
             return;
         }
-        Engine engine = Engine.get(this);
         int max = callback.getMaxBufferSize();
         try {
             List<String> pieces = Text.splitSentences(text);
